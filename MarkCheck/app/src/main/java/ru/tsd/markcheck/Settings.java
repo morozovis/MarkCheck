@@ -15,7 +15,7 @@ import java.net.URL;
 
 /** Адрес, пользователь и пароль 1С. Пароль хранится только в закрытых данных программы и на экран не выводится. */
 public class Settings extends Activity {
-    SharedPreferences p; EditText url, user, pass;
+    SharedPreferences p; EditText url, user, pass, act, ext;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b); setTitle("Настройки");
@@ -35,6 +35,9 @@ public class Settings extends Activity {
                 new android.app.AlertDialog.Builder(Settings.this).setTitle("Связь").setMessage(m).setPositiveButton("Закрыть", null).show();
             } }); } }).start();
         } });
+        label(l, "\nСканер. АТОЛ Smart.Pro и Mindeo работают сами, для них поля оставьте пустыми");
+        act = field(l, "Broadcast action", p.getString("scan_action", ""), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        ext = field(l, "Поле с кодом (extra)", p.getString("scan_extra", ""), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         ScrollView sv = new ScrollView(this); sv.addView(l); setContentView(sv);
         if (!has) pass.requestFocus();
     }
@@ -44,7 +47,9 @@ public class Settings extends Activity {
         try { URL x = new URL(u); if (!x.getProtocol().startsWith("http") || x.getHost().isEmpty()) throw new Exception(); h = x.getAuthority(); }
         catch (Exception e) { toast("Неверный адрес сервиса"); return; }
         if (n.isEmpty()) { toast("Укажите пользователя 1С"); return; }
-        SharedPreferences.Editor e = p.edit().putString("url", u).putString("user", n).remove("spec").remove("direct").remove("format");
+        String sa = act.getText().toString().trim(), se = ext.getText().toString().trim();
+        if (sa.isEmpty() != se.isEmpty()) { toast("Для своего сканера заполните оба поля: action и extra"); return; }
+        SharedPreferences.Editor e = p.edit().putString("url", u).putString("user", n).putString("scan_action", sa).putString("scan_extra", se).remove("spec").remove("direct").remove("format");
         String oldH = ""; try { oldH = new URL(p.getString("url", Api.DEF_URL)).getAuthority(); } catch (Exception x) { }
         if (!w.isEmpty()) e.putString("pass", w);
         else if (!h.equals(oldH)) { e.remove("pass"); toast("Сервер изменён: введите пароль заново"); }   // не отправлять старый пароль на другой сервер

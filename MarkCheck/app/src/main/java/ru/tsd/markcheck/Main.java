@@ -5,20 +5,24 @@ import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.media.AudioManager;
 import android.media.ToneGenerator;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.os.Vibrator;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -34,10 +38,11 @@ public class Main extends Activity {
     SharedPreferences p; LinearLayout root; TextView sign, title, why, info; ScrollView sv;
     final ExecutorService ex = Executors.newSingleThreadExecutor();
     final java.util.HashMap<String, String> seen = new java.util.HashMap<>();   // только в памяти, до закрытия программы
+    EditText field; String last = ""; long lastAt;
     volatile int seq = 0; String busy = null, details = ""; ToneGenerator tone;
 
     final BroadcastReceiver rx = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) { scan(i.getStringExtra("com.hht.datawedge.data_string")); }
+        @Override public void onReceive(Context c, Intent i) { scan(Scanner.text(p, i)); }
     };
 
     @Override protected void onCreate(Bundle b) {
@@ -55,13 +60,31 @@ public class Main extends Activity {
         bar.addView(btn("Все поля", new View.OnClickListener() { public void onClick(View v) { showDetails(); } }), new LinearLayout.LayoutParams(0, dp(52), 1));
         bar.addView(btn("Настройки", new View.OnClickListener() { public void onClick(View v) { startActivity(new Intent(Main.this, Settings.class)); } }), new LinearLayout.LayoutParams(0, dp(52), 1));
         root.addView(bar);
+        if (Scanner.needField(this)) addField();
         setContentView(root); idle();
     }
 
+    /** Невидимое поле в фокусе: сюда вставляют код терминалы, которые не шлют broadcast. */
+    void addField() {
+        sv.setFocusable(false);
+        field = new EditText(this); field.setShowSoftInputOnFocus(false); field.setAlpha(0f); field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        field.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            public void afterTextChanged(Editable e) { field.removeCallbacks(take); if (e.length() > 0) field.postDelayed(take, e.charAt(e.length() - 1) == '\n' ? 0 : 250); }
+        });
+        root.addView(field, new LinearLayout.LayoutParams(1, 1));
+    }
+    final Runnable take = new Runnable() { public void run() {
+        String s = field.getText().toString(); if (s.isEmpty()) return;
+        field.setText(""); if (s.trim().length() >= 6) scan(s);     // короче — случайные нажатия клавиш
+    } };
+
     @Override protected void onResume() {
         super.onResume();
-        IntentFilter f = new IntentFilter("com.hht.scanwedge"); f.addCategory(Intent.CATEGORY_DEFAULT);
-        registerReceiver(rx, f);
+        if (field != null) { field.setText(""); field.requestFocus(); }
+        registerReceiver(rx, Scanner.filter(p));
         if (busy == null && details.isEmpty()) idle();
         if (!p.getString("pass", "").isEmpty()) ex.execute(new Runnable() { public void run() { Direct.warm(p); } });   // токен заранее: 1С бывает отвечает долго
     }
@@ -71,7 +94,10 @@ public class Main extends Activity {
     // Служба сканера после кода может прислать Enter: он не должен нажимать кнопки.
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         int k = e.getKeyCode();
-        if (k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER) return true;
+        if (k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+            if (field != null && e.getAction() == KeyEvent.ACTION_DOWN) { field.removeCallbacks(take); field.post(take); }
+            return true;
+        }
         return super.dispatchKeyEvent(e);
     }
 
@@ -87,7 +113,14 @@ public class Main extends Activity {
         while (s.startsWith("\u001d") || s.startsWith("\u00e8")) s = s.substring(1);
         if (s.matches("\\(01\\)\\d{14}\\(21\\).+")) s = "01" + s.substring(4, 18) + "21" + s.substring(22);   // запись со скобками
         if (s.isEmpty()) return;
-        if (p.getString("pass", "").isEmpty()) { idle(); beep(Verdict.GREY); return; }
+        long t = SystemClock.elapsedRealtime();
+        if (s.equals(last) && t - lastAt < 1200) return;     // один скан мог прийти двумя путями
+        last = s; lastAt = t;
+        if (p.getString("pass", "").isEmpty()) {             // без пароля показываем, что прочитал сканер: удобно для нового терминала
+            idle(); int gs = s.length() - s.replace("\u001d", "").length();
+            info.setText("Сканер работает\nДлина кода: " + s.length() + ", разделителей GS: " + gs + "\n" + vis(s)); info.setVisibility(View.VISIBLE);
+            beep(Verdict.GREY); return;
+        }
         final String code = s;
         if (code.equals(busy)) return;                       // та же марка уже проверяется
         final int my = ++seq;
@@ -95,6 +128,11 @@ public class Main extends Activity {
             busy = null; details = "Прочитан код:\n" + vis(code);
             show(Verdict.error("ЭТО НЕ МАРКА", code.matches("00\\d{18}") ? "Это код транспортной упаковки. Сканируйте марку на товаре"
                     : "Прочитан другой штрихкод. Сканируйте квадратный код Честного знака"), vis(code));
+            return;
+        }
+        if (code.length() > 38 && code.indexOf('\u001d') < 0) {      // без GS нельзя отделить криптохвост: статус был бы неверным
+            busy = null; details = "Прочитан код:\n" + vis(code);
+            show(Verdict.error("СКАНЕР ТЕРЯЕТ GS", "Код прочитан без разделителей, проверить его нельзя. В настройках сканера включите вывод Broadcast или Clipboard"), vis(code));
             return;
         }
         busy = code; details = "";

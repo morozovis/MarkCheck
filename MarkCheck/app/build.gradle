@@ -15,8 +15,8 @@ android {
         applicationId 'ru.tsd.markcheck'
         minSdk 26
         targetSdk 28            // ТСД на Android 9
-        versionCode 7
-        versionName '1.6'
+        versionCode 8
+        versionName '1.7'
         buildConfigField 'String', 'DEF_URL', str(cfg.getProperty('url', 'http://server/base/hs/km/GetToken'))
         buildConfigField 'String', 'DEF_USER', str(cfg.getProperty('user', ''))
     }
