@@ -1,0 +1,10 @@
+# Скопируйте в markcheck.properties НА УРОВЕНЬ ВЫШЕ папки проекта. Кодировка UTF-8.
+# Подставляется в настройки программы, пароль 1С сюда не пишется.
+url=http://server/base/hs/km/GetToken
+user=ТСД
+
+# Необязательно: подпись для «gradlew assembleRelease». Косые черты прямые: C:/keys/my.jks
+#storeFile=
+#storePassword=
+#keyAlias=
+#keyPassword=
